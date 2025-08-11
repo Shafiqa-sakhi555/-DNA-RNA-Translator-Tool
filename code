@@ -1,0 +1,378 @@
+# Import required libraries for GUI, file dialog, and error handling
+import tkinter as tk
+from tkinter import scrolledtext, messagebox, filedialog, ttk
+
+# Codon table mapping RNA codons to amino acids
+codon_table = {
+    "UUU": "F", "UUC": "F", "UUA": "L", "UUG": "L",
+    "UCU": "S", "UCC": "S", "UCA": "S", "UCG": "S",
+    "UAU": "Y", "UAC": "Y", "UAA": "Stop", "UAG": "Stop", "UGA": "Stop",
+    "UGU": "C", "UGC": "C", "UGG": "W",
+    "CUU": "L", "CUC": "L", "CUA": "L", "CUG": "L",
+    "CCU": "P", "CCC": "P", "CCA": "P", "CCG": "P",
+    "CAU": "H", "CAC": "H", "CAA": "Q", "CAG": "Q",
+    "CGU": "R", "CGC": "R", "CGA": "R", "CGG": "R",
+    "AUU": "I", "AUC": "I", "AUA": "I", "AUG": "M",
+    "ACU": "T", "ACC": "T", "ACA": "T", "ACG": "T",
+    "AAU": "N", "AAC": "N", "AAA": "K", "AAG": "K",
+    "AGU": "S", "AGC": "S", "AGA": "R", "AGG": "R",
+    "GUU": "V", "GUC": "V", "GUA": "V", "GUG": "V",
+    "GCU": "A", "GCC": "A", "GCA": "A", "GCG": "A",
+    "GAU": "D", "GAC": "D", "GAA": "E", "GAG": "E",
+    "GGU": "G", "GGC": "G", "GGA": "G", "GGG": "G"
+}
+
+# Amino acid properties for color coding
+hydrophobic = {"A", "V", "I", "L", "M", "F", "W"}  # Red
+polar = {"S", "T", "Y", "N", "Q", "C"}  # Blue
+basic = {"K", "R", "H"}  # Green
+acidic = {"D", "E"}  # Purple
+
+# Function to validate and process DNA/RNA sequence
+def validate_sequence(sequence):
+    sequence = sequence.upper().replace(" ", "").replace("\n", "")
+    if all(base in "ATGC" for base in sequence):
+        return "DNA", sequence.replace("T", "U")  # Convert DNA to RNA
+    elif all(base in "AUGC" for base in sequence):
+        return "RNA", sequence
+    else:
+        return None, sequence  # Invalid sequence
+https://github.com/Shafiqa-sakhi555/-DNA-RNA-Translator-Tool/tree/main
+# Function to generate reverse complement of an RNA sequence
+def reverse_complement(sequence):
+    complement = str.maketrans("AUGC", "UACG")
+    return sequence.translate(complement)[::-1]
+
+# Function to translate a frame and detect all ORFs with positions
+def translate_frame(sequence, frame, start_codon="AUG", stop_codons=["UAA", "UAG", "UGA"]):
+    orfs = []
+    protein = ""
+    start_pos = None
+    i = frame
+    while i < len(sequence) - 2:
+        codon = sequence[i:i+3]
+        if codon == start_codon and not protein:  # Start codon found
+            start_pos = i
+            protein = "M"
+            i += 3
+        elif protein:  # Continue translating
+            amino_acid = codon_table.get(codon, "?")
+            if amino_acid == "Stop" or codon in stop_codons:
+                orfs.append((protein, start_pos, i))
+                protein = ""
+                start_pos = None
+                i += 3  # Continue searching for the next ORF
+            else:
+                protein += amino_acid
+                i += 3
+        else:
+            i += 3
+    return orfs  # Exclude incomplete ORFs
+
+# Function to upload a sequence file and load it into the input text box
+def upload_file():
+    file_path = filedialog.askopenfilename(
+        title="Select Sequence File",
+        filetypes=(("Text files", "*.txt"), ("FASTA files", "*.fasta"), ("All files", "*.*"))
+    )
+    if file_path:
+        valid_extensions = (".txt", ".fasta")
+        if not file_path.lower().endswith(valid_extensions):
+            messagebox.showerror("Invalid File Type",
+                                 "Only .txt and .fasta files are allowed.",
+                                 parent=root)
+            status_var.set("Error: Invalid file type selected")
+            return
+
+        try:
+            with open(file_path, "r") as file:
+                sequence = file.read()
+                # For FASTA files, skip the header line (starts with ">")
+                if sequence.startswith(">"):
+                    sequence = "".join(sequence.split("\n")[1:])
+                input_text.delete(1.0, tk.END)  # Clear current input
+                input_text.insert(tk.END, sequence)  # Load sequence into text box
+                status_var.set("Sequence loaded successfully")
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to load file: {str(e)}", parent=root)
+            status_var.set("Error loading file")
+
+# Function to process the sequence and update the GUI output
+def process_sequence():
+    processing_label.config(text="Processing...")
+    root.update()  # Update the GUI to show the processing message
+    output_text.delete(1.0, tk.END)  # Clear previous output
+    sequence = input_text.get("1.0", tk.END).strip()
+    seq_type, sequence = validate_sequence(sequence)
+    
+    if not seq_type:
+        messagebox.showerror("Error", "Invalid input! Only DNA (A, T, G, C) or RNA (A, U, G, C) sequences allowed.", 
+                             parent=root)
+        processing_label.config(text="")
+        return
+    
+    # Use default start and stop codons
+    start_codon = "AUG"
+    stop_codons = ["UAA", "UAG", "UGA"]
+
+    # Step 1: Display sequence type and length
+    output_text.insert(tk.END, f"Sequence Type: {seq_type}\n", "header")
+    output_text.insert(tk.END, f"Length: {len(sequence)} nucleotides\n", "stats")
+
+    # Step 2: Display forward strand RNA
+    output_text.insert(tk.END, "Forward Strand RNA:\n", "header")
+    output_text.insert(tk.END, f"{sequence}\n\n", "forward")
+
+    # Step 3: Display reverse complement RNA
+    reverse_seq = reverse_complement(sequence)
+    output_text.insert(tk.END, "\nReverse Complement RNA:\n", "header")
+    output_text.insert(tk.END, f"{reverse_seq}\n\n", "reverse")
+
+    # Step 4: Display sequences for all forward frames with highlighted ORFs
+    output_text.insert(tk.END, "\nForward Strand Frames and ORFs:\n", "header")
+    for frame in range(3):
+        frame_seq = sequence[frame:]  # Sequence starting at the frame offset
+        orfs = translate_frame(sequence, frame, start_codon, stop_codons)
+        output_text.insert(tk.END, f"Frame {frame + 1} Sequence:\n", "frame")
+        if orfs:
+            last_pos = frame
+            for orf, start, end in orfs:
+                # Display sequence before the ORF
+                output_text.insert(tk.END, sequence[last_pos:start], "normal")
+                # Highlight the ORF region with yellow background
+                output_text.insert(tk.END, sequence[start:end], "highlight")
+                last_pos = end
+            # Display remaining sequence after the last ORF
+            output_text.insert(tk.END, sequence[last_pos:], "normal")
+        else:
+            output_text.insert(tk.END, frame_seq, "normal")
+        output_text.insert(tk.END, "\n", "normal")
+
+        # Display ORFs for this frame
+        if orfs:
+            for orf, start, end in orfs:
+                output_text.insert(tk.END, "  - ORF: ", "orf")
+                # Color-code amino acids
+                for aa in orf:
+                    if aa in hydrophobic:
+                        output_text.insert(tk.END, aa, "hydrophobic")
+                    elif aa in polar:
+                        output_text.insert(tk.END, aa, "polar")
+                    elif aa in basic:
+                        output_text.insert(tk.END, aa, "basic")
+                    elif aa in acidic:
+                        output_text.insert(tk.END, aa, "acidic")
+                    else:
+                        output_text.insert(tk.END, aa, "orf")
+                output_text.insert(tk.END, f" (Start at {start}, End at {end})\n", "orf")
+        else:
+            output_text.insert(tk.END, "  - No ORF found\n", "orf")
+        output_text.insert(tk.END, "\n", "normal")
+
+    # Step 5: Display sequences for all reverse frames with highlighted ORFs
+    output_text.insert(tk.END, "Reverse Strand Frames and ORFs:\n", "header")
+    for frame in range(3):
+        frame_seq = reverse_seq[frame:]  # Sequence starting at the frame offset
+        orfs = translate_frame(reverse_seq, frame, start_codon, stop_codons)
+        output_text.insert(tk.END, f"Frame {frame + 4} Sequence:\n", "frame")
+        if orfs:
+            last_pos = frame
+            for orf, start, end in orfs:
+                # Display sequence before the ORF
+                output_text.insert(tk.END, reverse_seq[last_pos:start], "normal")
+                # Highlight the ORF region with yellow background
+                output_text.insert(tk.END, reverse_seq[start:end], "highlight")
+                last_pos = end
+            # Display remaining sequence after the last ORF
+            output_text.insert(tk.END, reverse_seq[last_pos:], "normal")
+        else:
+            output_text.insert(tk.END, frame_seq, "normal")
+        output_text.insert(tk.END, "\n", "normal")
+
+        # Display ORFs for this frame
+        if orfs:
+            for orf, start, end in orfs:
+                output_text.insert(tk.END, "  - ORF: ", "orf")
+                # Color-code amino acids
+                for aa in orf:
+                    if aa in hydrophobic:
+                        output_text.insert(tk.END, aa, "hydrophobic")
+                    elif aa in polar:
+                        output_text.insert(tk.END, aa, "polar")
+                    elif aa in basic:
+                        output_text.insert(tk.END, aa, "basic")
+                    elif aa in acidic:
+                        output_text.insert(tk.END, aa, "acidic")
+                    else:
+                        output_text.insert(tk.END, aa, "orf")
+                output_text.insert(tk.END, f" (Start at {start}, End at {end})\n", "orf")
+        else:
+            output_text.insert(tk.END, "  - No ORF found\n", "orf")
+        output_text.insert(tk.END, "\n", "normal")
+
+    processing_label.config(text="")
+    status_var.set("Translation complete")
+
+# Function to clear input and output fields
+def clear_fields():
+    input_text.delete(1.0, tk.END)
+    output_text.delete(1.0, tk.END)
+    status_var.set("Fields cleared")
+
+# Function to copy output to clipboard
+def copy_output():
+    output = output_text.get(1.0, tk.END).strip()
+    root.clipboard_clear()
+    root.clipboard_append(output)
+    status_var.set("Output copied to clipboard")
+
+# Function to save output to a file
+def save_output():
+    file_path = filedialog.asksaveasfilename(
+        defaultextension=".txt",
+        filetypes=(("Text files", ".txt"), ("All files", ".*")),
+        title="Save Output As"
+    )
+    if file_path:
+        try:
+            with open(file_path, "w") as file:
+                file.write(output_text.get(1.0, tk.END).strip())
+            status_var.set("Output saved successfully")
+        except Exception as e:
+            messagebox.showerror("Error", f"Failed to save file: {str(e)}", parent=root)
+
+# Function to toggle theme
+def toggle_theme():
+    if theme_var.get() == "Light":
+        root.configure(bg="#333333")
+        input_label.configure(bg="#333333", fg="#ffffff")
+        input_text.configure(bg="#444444", fg="#ffffff")
+        output_text.configure(bg="#444444", fg="#ffffff")
+        button_frame.configure(bg="#333333")
+        status_label.configure(bg="#333333", fg="#ffffff")
+        processing_label.configure(bg="#333333", fg="#ff0000")
+        theme_var.set("Dark")
+    else:
+        root.configure(bg="#e6f3ff")
+        input_label.configure(bg="#e6f3ff", fg="#003366")
+        input_text.configure(bg="#f0f8ff", fg="#000000")
+        output_text.configure(bg="#ffffff", fg="#000000")
+        button_frame.configure(bg="#e6f3ff")
+        status_label.configure(bg="#e6f3ff", fg="#000000")
+        processing_label.configure(bg="#e6f3ff", fg="#ff0000")
+        theme_var.set("Light")
+    status_var.set(f"Switched to {theme_var.get()} theme")
+
+# Button hover effect functions
+def on_enter(event, button):
+    button.config(bg=button.hover_color)
+
+def on_leave(event, button):
+    button.config(bg=button.base_color)
+
+# GUI setup
+root = tk.Tk()
+root.title("DNA/RNA Translator Tool")
+root.geometry("900x700")
+root.configure(bg="#e6f3ff")  # Light blue background
+
+# Input section
+input_label = tk.Label(root, text="Enter DNA/RNA Sequence:", font=("Arial", 16, "bold"), 
+                       fg="#003366", bg="#e6f3ff")
+input_label.pack(pady=10)
+
+input_text = tk.Text(root, height=5, width=80, font=("Courier", 12), bg="#f0f8ff", 
+                     fg="#000000", borderwidth=2, relief="groove")
+input_text.pack(pady=5)
+input_text.insert(tk.END, "Enter or upload a DNA/RNA sequence...")
+input_text.bind("<FocusIn>", lambda event: input_text.delete(1.0, tk.END) if input_text.get(1.0, tk.END).strip() == "Enter or upload a DNA/RNA sequence..." else None)
+
+# Processing label
+processing_label = tk.Label(root, text="", font=("Arial", 10), bg="#e6f3ff", fg="#ff0000")
+processing_label.pack(pady=2)
+
+# Buttons
+button_frame = tk.Frame(root, bg="#e6f3ff")
+button_frame.pack(pady=5)
+
+upload_button = tk.Button(button_frame, text="Upload File", command=upload_file, 
+                          font=("Arial", 12, "bold"), bg="#3366cc", fg="white", 
+                          activebackground="#6699ff", borderwidth=3, relief="raised")
+upload_button.base_color = "#3366cc"
+upload_button.hover_color = "#6699ff"
+upload_button.grid(row=0, column=0, padx=5)
+upload_button.bind("<Enter>", lambda event: on_enter(event, upload_button))
+upload_button.bind("<Leave>", lambda event: on_leave(event, upload_button))
+
+translate_button = tk.Button(button_frame, text="Translate", command=process_sequence, 
+                             font=("Arial", 12, "bold"), bg="#009900", fg="white", 
+                             activebackground="#00cc00", borderwidth=3, relief="raised")
+translate_button.base_color = "#009900"
+translate_button.hover_color = "#00cc00"
+translate_button.grid(row=0, column=1, padx=5)
+translate_button.bind("<Enter>", lambda event: on_enter(event, translate_button))
+translate_button.bind("<Leave>", lambda event: on_leave(event, translate_button))
+
+clear_button = tk.Button(button_frame, text="Clear", command=clear_fields, 
+                         font=("Arial", 12, "bold"), bg="#cc0000", fg="white", 
+                         activebackground="#ff3333", borderwidth=3, relief="raised")
+clear_button.base_color = "#cc0000"
+clear_button.hover_color = "#ff3333"
+clear_button.grid(row=0, column=2, padx=5)
+clear_button.bind("<Enter>", lambda event: on_enter(event, clear_button))
+clear_button.bind("<Leave>", lambda event: on_leave(event, clear_button))
+
+copy_button = tk.Button(button_frame, text="Copy Output", command=copy_output, 
+                        font=("Arial", 12, "bold"), bg="#ff9900", fg="white", 
+                        activebackground="#ffcc33", borderwidth=3, relief="raised")
+copy_button.base_color = "#ff9900"
+copy_button.hover_color = "#ffcc33"
+copy_button.grid(row=0, column=3, padx=5)
+copy_button.bind("<Enter>", lambda event: on_enter(event, copy_button))
+copy_button.bind("<Leave>", lambda event: on_leave(event, copy_button))
+
+save_button = tk.Button(button_frame, text="Save Output", command=save_output, 
+                        font=("Arial", 12, "bold"), bg="#663399", fg="white", 
+                        activebackground="#9966cc", borderwidth=3, relief="raised")
+save_button.base_color = "#663399"
+save_button.hover_color = "#9966cc"
+save_button.grid(row=0, column=4, padx=5)
+save_button.bind("<Enter>", lambda event: on_enter(event, save_button))
+save_button.bind("<Leave>", lambda event: on_leave(event, save_button))
+
+theme_button = tk.Button(button_frame, text="Toggle Theme", command=toggle_theme, 
+                         font=("Arial", 12, "bold"), bg="#4b0082", fg="white", 
+                         activebackground="#7b68ee", borderwidth=3, relief="raised")
+theme_button.base_color = "#4b0082"
+theme_button.hover_color = "#7b68ee"
+theme_button.grid(row=0, column=5, padx=5)
+theme_button.bind("<Enter>", lambda event: on_enter(event, theme_button))
+theme_button.bind("<Leave>", lambda event: on_leave(event, theme_button))
+
+# Output area
+output_text = scrolledtext.ScrolledText(root, height=30, width=80, font=("Courier", 11), 
+                                        bg="#ffffff", fg="#000000", borderwidth=2, relief="sunken")
+output_text.pack(pady=10)
+
+# Configure text tags for colorful output
+output_text.tag_configure("header", foreground="#003366", font=("Arial", 12, "bold"))
+output_text.tag_configure("forward", foreground="#0066cc")
+output_text.tag_configure("reverse", foreground="#660066")
+output_text.tag_configure("highlight", background="#ffff00", foreground="#000000")  # Bright yellow background
+output_text.tag_configure("normal", background="#ffffff", foreground="#000000")
+output_text.tag_configure("frame", foreground="#ff6600", font=("Courier", 11, "bold"))
+output_text.tag_configure("orf", foreground="#006600")
+output_text.tag_configure("stats", foreground="#555555")
+output_text.tag_configure("hydrophobic", foreground="#ff0000")  # Red for hydrophobic
+output_text.tag_configure("polar", foreground="#0000ff")  # Blue for polar
+output_text.tag_configure("basic", foreground="#00cc00")  # Green for basic
+output_text.tag_configure("acidic", foreground="#800080")  # Purple for acidic
+
+# Status bar
+theme_var = tk.StringVar(value="Light")  # Initialize theme variable
+status_var = tk.StringVar(value="Ready")
+status_label = tk.Label(root, textvariable=status_var, font=("Arial", 10), bg="#e6f3ff", fg="#000000")
+status_label.pack(pady=5)
+
+# Start GUI loop
+root.mainloop()
